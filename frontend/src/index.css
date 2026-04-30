@@ -1,0 +1,66 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+:root {
+  /* Elegant Cream Palette */
+  --bg-main: #fdfbf7; /* Beautiful soft cream background */
+  --surface: #ffffff; /* Solid white cards for maximum visibility */
+  --surface-hover: #faf9f6;
+  --text-primary: #1c1917; /* Very dark warm grey */
+  --text-secondary: #57534e; /* Medium warm grey */
+  --text-tertiary: #a8a29e;
+  
+  --brand-primary: #1e293b; /* Deep slate, highly professional */
+  --brand-primary-hover: #334155;
+  --brand-gradient: #1e293b; /* Removing gradient for a solid, clean look */
+  
+  --success: #15803d;
+  --success-bg: #dcfce7;
+  --warning: #d97706;
+  --warning-bg: #fef3c7;
+  --danger: #b91c1c;
+  --danger-bg: #fee2e2;
+
+  --border-light: #e7e5e4;
+  --border-solid: #d6d3d1;
+  --border-focus: #1e293b;
+  
+  --shadow-sm: 0 1px 2px rgba(28, 25, 23, 0.05);
+  --shadow-md: 0 4px 6px -1px rgba(28, 25, 23, 0.05), 0 2px 4px -2px rgba(28, 25, 23, 0.05);
+  --shadow-lg: 0 10px 15px -3px rgba(28, 25, 23, 0.05), 0 4px 6px -4px rgba(28, 25, 23, 0.05);
+  
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-full: 9999px;
+  
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background-color: var(--bg-main);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  min-height: 100vh;
+}
+
+.container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 1.5rem;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  letter-spacing: -0.02em;
+}
+
+.glass-card {
+  background: var(--surface);
+  border: 1px solid var(--border-light);
+  box-shadow: var(--shadow-md);
+}
