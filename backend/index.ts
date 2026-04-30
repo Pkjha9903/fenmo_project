@@ -2,8 +2,6 @@
 import express from 'express';
 import cors from 'cors';
 import { z } from 'zod';
-import sqlite3 from 'sqlite3';
-import { open } from 'sqlite';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 
@@ -26,30 +24,30 @@ const expenseSchema = z.object({
   date: z.string().datetime()
 });
 
-let db: any;
-(async () => {
-  db = await open({
-    filename: './database.sqlite',
-    driver: sqlite3.Database
-  });
+// In-Memory Database for expenses
+let expensesStore: any[] = [];
 
-  await db.exec(`
-    CREATE TABLE IF NOT EXISTS expenses (
-      id TEXT PRIMARY KEY,
-      amount INTEGER NOT NULL,
-      category TEXT NOT NULL,
-      description TEXT NOT NULL,
-      date TEXT NOT NULL,
-      createdAt TEXT NOT NULL,
-      idempotencyKey TEXT UNIQUE
-    );
-  `);
-
-  try {
-    await db.exec(`ALTER TABLE expenses ADD COLUMN userId TEXT DEFAULT 'user-demo-123';`);
-  } catch (err) {
+// Pre-fill with some demo data so the dashboard isn't empty on load
+expensesStore.push(
+  {
+    id: crypto.randomUUID(),
+    userId: DEMO_USER.id,
+    amount: 12500, // ₹125.00
+    category: 'Food & Dining',
+    description: 'Coffee and snacks',
+    date: new Date().toISOString(),
+    createdAt: new Date().toISOString()
+  },
+  {
+    id: crypto.randomUUID(),
+    userId: DEMO_USER.id,
+    amount: 54000, // ₹540.00
+    category: 'Transportation',
+    description: 'Uber ride',
+    date: new Date(Date.now() - 86400000).toISOString(),
+    createdAt: new Date().toISOString()
   }
-})();
+);
 
 app.post('/login', (req, res) => {
   const { email, password } = req.body;
@@ -84,7 +82,7 @@ app.post('/expenses', authenticateToken, async (req, res) => {
     const idempotencyKey = req.headers['idempotency-key'] as string | undefined;
 
     if (idempotencyKey) {
-      const existing = await db.get('SELECT * FROM expenses WHERE idempotencyKey = ?', [idempotencyKey]);
+      const existing = expensesStore.find(e => e.idempotencyKey === idempotencyKey);
       if (existing) {
         return res.status(200).json(existing);
       }
@@ -95,24 +93,23 @@ app.post('/expenses', authenticateToken, async (req, res) => {
     const createdAt = new Date().toISOString();
     const userId = req.user.id;
 
-    await db.run(
-      'INSERT INTO expenses (id, amount, category, description, date, createdAt, idempotencyKey, userId) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [id, data.amount, data.category, data.description || '', data.date, createdAt, idempotencyKey || null, userId]
-    );
+    const newExpense = {
+      id,
+      amount: data.amount,
+      category: data.category,
+      description: data.description || '',
+      date: data.date,
+      createdAt,
+      idempotencyKey: idempotencyKey || null,
+      userId
+    };
 
-    const expense = await db.get('SELECT * FROM expenses WHERE id = ?', [id]);
-    res.status(201).json(expense);
+    expensesStore.push(newExpense);
+    res.status(201).json(newExpense);
 
   } catch (error: any) {
     if (error instanceof z.ZodError) {
       return res.status(400).json({ error: error.errors });
-    }
-    if (error.code === 'SQLITE_CONSTRAINT') {
-      const idempotencyKey = req.headers['idempotency-key'] as string;
-      const existing = await db.get('SELECT * FROM expenses WHERE idempotencyKey = ?', [idempotencyKey]);
-      if (existing) {
-        return res.status(200).json(existing);
-      }
     }
     console.error(error);
     res.status(500).json({ error: 'Internal Server Error' });
@@ -125,18 +122,20 @@ app.put('/expenses/:id', authenticateToken, async (req, res) => {
     const expenseId = req.params.id;
     const userId = req.user.id;
 
-    const existing = await db.get('SELECT * FROM expenses WHERE id = ? AND userId = ?', [expenseId, userId]);
-    if (!existing) {
+    const index = expensesStore.findIndex(e => e.id === expenseId && e.userId === userId);
+    if (index === -1) {
       return res.status(404).json({ error: 'Expense not found' });
     }
 
-    await db.run(
-      'UPDATE expenses SET amount = ?, category = ?, description = ?, date = ? WHERE id = ? AND userId = ?',
-      [data.amount, data.category, data.description || '', data.date, expenseId, userId]
-    );
+    expensesStore[index] = {
+      ...expensesStore[index],
+      amount: data.amount,
+      category: data.category,
+      description: data.description || '',
+      date: data.date
+    };
 
-    const updated = await db.get('SELECT * FROM expenses WHERE id = ?', [expenseId]);
-    res.status(200).json(updated);
+    res.status(200).json(expensesStore[index]);
   } catch (error: any) {
     if (error instanceof z.ZodError) {
       return res.status(400).json({ error: error.errors });
@@ -151,12 +150,12 @@ app.delete('/expenses/:id', authenticateToken, async (req, res) => {
     const expenseId = req.params.id;
     const userId = req.user.id;
 
-    const existing = await db.get('SELECT * FROM expenses WHERE id = ? AND userId = ?', [expenseId, userId]);
-    if (!existing) {
+    const index = expensesStore.findIndex(e => e.id === expenseId && e.userId === userId);
+    if (index === -1) {
       return res.status(404).json({ error: 'Expense not found' });
     }
 
-    await db.run('DELETE FROM expenses WHERE id = ? AND userId = ?', [expenseId, userId]);
+    expensesStore.splice(index, 1);
     res.status(200).json({ message: 'Deleted successfully' });
   } catch (error) {
     console.error(error);
@@ -169,27 +168,27 @@ app.get('/expenses', authenticateToken, async (req, res) => {
     const { category, sort, search } = req.query;
     const userId = req.user.id;
 
-    let query = 'SELECT * FROM expenses WHERE userId = ?';
-    const params: any[] = [userId];
+    let filtered = expensesStore.filter(e => e.userId === userId);
 
     if (category) {
-      query += ' AND category = ?';
-      params.push(category);
+      filtered = filtered.filter(e => e.category === category);
     }
 
     if (search) {
-      query += ' AND (description LIKE ? OR category LIKE ?)';
-      params.push(`%${search}%`, `%${search}%`);
+      const s = (search as string).toLowerCase();
+      filtered = filtered.filter(e => 
+        e.description.toLowerCase().includes(s) || 
+        e.category.toLowerCase().includes(s)
+      );
     }
 
-    if (sort === 'date_asc') {
-      query += ' ORDER BY date ASC';
-    } else {
-      query += ' ORDER BY date DESC';
-    }
+    filtered.sort((a, b) => {
+      const dateA = new Date(a.date).getTime();
+      const dateB = new Date(b.date).getTime();
+      return sort === 'date_asc' ? dateA - dateB : dateB - dateA;
+    });
 
-    const expenses = await db.all(query, params);
-    res.json(expenses);
+    res.json(filtered);
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'Internal Server Error' });
